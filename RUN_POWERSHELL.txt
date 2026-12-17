@@ -1,0 +1,18 @@
+WINDOWS POWERSHELL - QUICK START
+
+Open PowerShell in the AI-Vision-Assistant project folder and run:
+
+.\Start-AIVision.ps1
+
+The launcher builds the frontend and opens http://127.0.0.1:8000 on this PC.
+FastAPI runs in the background and writes its logs under runs/.
+
+If .venv is missing, see README.md for first-time setup. The README also
+covers connection refused, a blank camera preview, and CUDA detection.
+
+DROIDCAM WINDOWS CLIENT
+
+1. Connect the phone in the DroidCam Client and wait for its preview to appear.
+2. Leave the client open. In Cameras, enter source 0 and select Connect camera.
+   Open Live monitoring to see the DroidCam Video preview.
+3. If you see a different camera, select Disconnect and try the next index.

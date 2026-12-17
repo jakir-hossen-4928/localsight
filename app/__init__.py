@@ -1,0 +1,1 @@
+"""LocalSight application package."""

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title data-i18n>LocalSight</title>
+  <link rel="icon" type="image/svg+xml" href="/localsight.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <img class="brand-mark" src="/localsight.svg" alt="" width="36" height="36">
+        <div><div class="brand-title" data-i18n>LocalSight</div><div class="brand-subtitle" data-i18n>Mobile camera · Desktop AI</div></div>
+      </div>
+      <div class="topbar-right">
+        <select id="dashboardLanguage" aria-label="Dashboard language" data-i18n="aria-label">
+          <option value="en" lang="en">English</option>
+          <option value="ar" lang="ar">العربية</option>
+        </select>
+        <span class="local-badge"><i></i> <span data-i18n>Local processing</span></span>
+        <button class="icon-button" id="openSettings" title="Settings" aria-label="Settings" data-i18n="title aria-label"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.1.9-1.2 2.1-1.4-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.5h-2.4l-.2-1.5a7.8 7.8 0 0 1-1.5-.9l-1.4.5-1.2-2.1 1.1-.9a7.1 7.1 0 0 1 0-1.8l-1.1-.9 1.2-2.1 1.4.5a7.8 7.8 0 0 1 1.5-.9l.2-1.5h2.4l.2 1.5a7.8 7.8 0 0 1 1.5.9l1.4-.5 1.2 2.1-1.1.9a7.1 7.1 0 0 1 0 1.8Z"/></svg></button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="nav-caption" data-i18n>WORKSPACE</div>
+        <button class="nav-item active" data-view="live"><span class="nav-icon">◉</span> <span data-i18n>Live Vision</span></button>
+        <button class="nav-item" data-view="history"><span class="nav-icon">◷</span> <span data-i18n>Detection History</span></button>
+        <button class="nav-item" data-view="datasets"><span class="nav-icon">▤</span> <span data-i18n>Roboflow Datasets</span></button>
+        <div class="sidebar-bottom">
+          <div class="sidebar-note"><span class="note-dot"></span><div><b data-i18n>AI engine</b><small data-i18n>YOLO · Local inference</small></div></div>
+          <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span> <span data-i18n>Settings</span></button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <section class="view active" id="view-live">
+          <div class="page-heading">
+            <div><div class="eyebrow" data-i18n>CAMERA WORKSPACE</div><h1 data-i18n>Live Vision</h1><p data-i18n>Connect a mobile camera to detect objects with AI.</p></div>
+            <div class="connection-pill" id="connectionPill"><span class="status-dot"></span><span id="connectionText">Camera not connected</span></div>
+          </div>
+
+          <div class="connect-panel panel">
+            <div class="connect-copy"><b data-i18n>Camera source</b><span data-i18n>Use the DroidCam Windows Client or enter another camera source.</span></div>
+            <div class="connect-controls">
+              <input id="cameraUrl" type="text" value="0" dir="ltr" aria-label="Camera index or stream URL" data-i18n="aria-label" spellcheck="false">
+              <button class="button primary" id="connectBtn" data-i18n>Connect</button>
+              <button class="button secondary" id="disconnectBtn" disabled data-i18n>Disconnect</button>
+              <label for="cameraRotation" data-i18n>Camera rotation</label>
+              <select id="cameraRotation" dir="ltr"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+            </div>
+            <div class="hint-line" data-i18n="html">Start the phone preview in the DroidCam Client. In this dashboard, try <code>0</code> for DroidCam Video, then <code>1</code> if another camera opens.</div>
+          </div>
+
+          <div class="workspace-grid">
+            <section class="panel camera-panel">
+              <div class="panel-heading"><div><h2 data-i18n>Camera preview</h2><span id="cameraMeta">Waiting for camera</span></div><span class="live-tag"><i></i> <span data-i18n>LIVE</span></span></div>
+              <div class="camera-stage" id="cameraStage">
+                <img id="cameraStream" alt="Live camera stream" data-i18n="alt">
+                <canvas id="overlay"></canvas>
+                <div class="camera-placeholder" id="cameraPlaceholder">
+                  <div class="placeholder-icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="12" cy="12" r="4"/><path d="m8 5 1-2h6l1 2"/></svg></div>
+                  <b data-i18n>Connect a camera</b>
+                  <span data-i18n>Select Connect to see live video here.</span>
+                </div>
+              </div>
+              <div class="camera-toolbar">
+                <div class="toolbar-left"><span class="metric"><small data-i18n>FPS</small><b id="fpsValue">—</b></span><span class="metric"><small data-i18n>Resolution</small><b id="resolutionValue">—</b></span><span class="metric"><small data-i18n>Model</small><b id="modelValue">YOLO11n</b></span></div>
+                <div class="toolbar-right"><label class="switch-label"><input type="checkbox" id="autoDetect" checked><span class="switch"></span> <span data-i18n>Auto detect</span></label><button class="button primary" id="analyzeBtn" disabled data-i18n>Analyze now</button></div>
+              </div>
+              <div class="progress-line"><div id="activityBar"></div></div>
+              <div class="message-line" id="messageLine" role="status">Connect a camera first.</div>
+            </section>
+
+            <aside class="panel inspector-panel">
+              <div class="panel-heading"><div><h2 data-i18n>Object intelligence</h2><span data-i18n>AI detection results</span></div><span class="source-chip">YOLO</span></div>
+              <div class="empty-result" id="emptyResult"><div class="empty-symbol">◎</div><b data-i18n>No objects detected yet</b><span data-i18n>Start the camera and point it at an object.</span></div>
+              <div id="objectResults" class="object-results hidden"></div>
+              <div class="result-footer"><div class="result-meta"><span data-i18n>Last analysis</span><b id="lastAnalysis">—</b></div><div class="result-meta"><span data-i18n>Inference time</span><b id="inferenceTime">—</b></div></div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="view" id="view-history">
+          <div class="page-heading"><div><div class="eyebrow" data-i18n>LOCAL DATABASE</div><h1 data-i18n>Detection History</h1><p data-i18n>Recent detections saved on this computer.</p></div><button class="button secondary" id="clearHistoryBtn" data-i18n>Clear history</button></div>
+          <div class="panel history-panel"><div class="table-wrap"><table><thead><tr><th data-i18n>Object name</th><th data-i18n>Confidence</th><th data-i18n>Model</th><th data-i18n>Time (UTC)</th></tr></thead><tbody id="historyRows"><tr><td colspan="4" class="table-empty" id="emptyHistory">No detection history yet.</td></tr></tbody></table></div></div>
+        </section>
+
+        <section class="view" id="view-datasets">
+          <div class="page-heading"><div><div class="eyebrow" data-i18n>OBJECT DETECTION</div><h1 data-i18n>Roboflow Datasets</h1></div></div>
+          <div class="panel guide-panel">
+            <h2 data-i18n>Detect more objects now</h2>
+            <p data-i18n>Open Images V7 detects 601 predefined classes locally, including apples, bananas, mangoes, pineapples, strawberries, and beakers.</p>
+            <button class="button primary" id="loadOpenImagesBtn" data-i18n>Use Open Images V7</button>
+            <h2 data-i18n>Datasets for custom training</h2>
+            <h3 data-i18n>Fruit and produce</h3>
+            <ul>
+              <li><a href="https://universe.roboflow.com/villiger-enst375/table-fruit-v2-fruits-360/dataset/5" target="_blank" rel="noreferrer" data-i18n>Table fruit</a> · <span data-i18n>Apple varieties, pears, nectarines, and peaches</span></li>
+              <li><a href="https://universe.roboflow.com/yaj-d94uo/fruits-npv9j" target="_blank" rel="noreferrer" data-i18n>Tropical and common fruit</a> · <span data-i18n>Mangoes, pineapples, papayas, dragon fruit, and guavas</span></li>
+              <li><a href="https://universe.roboflow.com/yolo-jpkho/combined-vegetables-fruits/dataset/1" target="_blank" rel="noreferrer" data-i18n>Mixed fruits and vegetables</a> · <span data-i18n>Apples, strawberries, grapes, watermelons, and vegetables</span></li>
+            </ul>
+            <h3 data-i18n>Laboratory equipment</h3>
+            <ul>
+              <li><a href="https://universe.roboflow.com/campus-74j4n/scienceobject02/dataset/1" target="_blank" rel="noreferrer" data-i18n>Lab glassware</a> · <span data-i18n>Beakers, flasks, pipettes, cylinders, and test tubes</span></li>
+              <li><a href="https://universe.roboflow.com/school-cresr/chem-apparatus" target="_blank" rel="noreferrer" data-i18n>School lab apparatus</a> · <span data-i18n>Microscopes, forceps, magnifiers, and droppers</span></li>
+              <li><a href="https://universe.roboflow.com/robiul-awoul-robin-bfbb5/phyeq24-utchc/dataset/6" target="_blank" rel="noreferrer" data-i18n>Physics lab instruments</a> · <span data-i18n>Multimeters, power supplies, breadboards, lenses, and calipers</span></li>
+            </ul>
+            <h3 data-i18n>General objects</h3>
+            <ul>
+              <li><a href="https://universe.roboflow.com/objects-365-consortium/objects-365/dataset/1" target="_blank" rel="noreferrer">Objects365</a> · <span data-i18n>365 categories spanning household items, food, animals, and vehicles</span></li>
+              <li><a href="https://universe.roboflow.com/microsoft/coco" target="_blank" rel="noreferrer">COCO</a> · <span data-i18n>80 common categories including furniture, appliances, animals, and vehicles</span></li>
+              <li><a href="https://universe.roboflow.com/roboflow-universe-projects/beverage-containers-3atxb/dataset/3" target="_blank" rel="noreferrer" data-i18n>Beverage containers</a> · <span data-i18n>Glass and plastic bottles, cups, and cans</span></li>
+            </ul>
+            <h3 data-i18n>Electronics and tools</h3>
+            <ul>
+              <li><a href="https://universe.roboflow.com/roboflow-100/circuit-elements/dataset/1" target="_blank" rel="noreferrer" data-i18n>Circuit elements</a> · <span data-i18n>Resistors, capacitors, diodes, and connectors</span></li>
+              <li><a href="https://universe.roboflow.com/mechanical-tools/mechanical-tools-10000/dataset/3" target="_blank" rel="noreferrer" data-i18n>Mechanical tools</a> · <span data-i18n>Hammers, screwdrivers, wrenches, drills, and pliers</span></li>
+            </ul>
+            <h2 data-i18n>Using a custom dataset</h2>
+            <ol><li data-i18n="html">Choose one of the datasets above or browse <a href="https://universe.roboflow.com/" target="_blank" rel="noreferrer">Roboflow Universe</a> for more object detection datasets.</li><li data-i18n="html">Choose an existing dataset version and export in <b>YOLOv8</b> format.</li><li data-i18n="html">To download through PowerShell, run <code>.\.venv\Scripts\python.exe scripts/download_roboflow.py</code> from the project folder and enter the workspace, project, and version shown in the dataset URL.</li><li data-i18n="html">After downloading the dataset, run the training command with the path to <code>data.yaml</code>.</li></ol>
+            <pre>.\.venv\Scripts\python.exe scripts/train_custom.py --data "datasets/YOUR-DATASET/data.yaml" --epochs 50</pre>
+            <p data-i18n="html">Each training run saves its own checkpoint. After training, load the printed <code>best.pt</code> path in Settings to use that model’s classes.</p>
+            <div class="notice-box" data-i18n>The dataset download script asks for your Roboflow API key in the terminal. Keep the key private and out of Git.</div>
+          </div>
+        </section>
+
+        <section class="view" id="view-settings">
+          <div class="page-heading"><div><div class="eyebrow" data-i18n>PREFERENCES</div><h1 data-i18n>Settings</h1><p data-i18n>Configure your AI model.</p></div></div>
+          <div class="panel settings-panel">
+            <div class="settings-section"><div><h2 data-i18n>YOLO model</h2><p data-i18n>The default model downloads on first use. To use a custom model, enter its path within the project.</p></div><div class="settings-row"><input id="modelPath" dir="ltr" aria-label="YOLO model path" data-i18n="aria-label" value="yolo11n.pt"><button class="button secondary" id="loadModelBtn" data-i18n>Load model</button></div></div>
+            <div class="settings-section"><div><h2 data-i18n>Analysis</h2><p data-i18n>Adjust the confidence threshold for object detection.</p></div><div class="settings-row"><label for="confidence" data-i18n>Minimum confidence</label><select id="confidence"><option value="0.25">25%</option><option value="0.35" selected>35%</option><option value="0.5">50%</option><option value="0.65">65%</option></select></div></div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <footer class="statusbar"><span><i id="footerDot"></i><span id="footerStatus">Camera not connected</span></span><span data-i18n>LocalSight · Local prototype</span></footer>
+  </div>
+
+  <div class="modal-backdrop hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal"><div class="modal-head"><div><div class="eyebrow" data-i18n>DROIDCAM CLIENT</div><h2 id="helpTitle" data-i18n>Connect with DroidCam</h2></div><button class="icon-button" id="closeHelp" aria-label="Close" data-i18n="aria-label">×</button></div><ol><li data-i18n="html">Open the <b>DroidCam</b> app on your phone and the DroidCam Client on your Windows PC.</li><li data-i18n>For a Wi-Fi connection, put the phone and PC on the same network.</li><li data-i18n>Select your phone in the Windows Client and start the connection. Wait for the phone preview to appear there.</li><li data-i18n="html">In this dashboard, leave the camera source at <code>0</code> and select Connect.</li></ol><p class="settings-help" data-i18n>If a different camera opens, disconnect and try the next index. Keep the DroidCam Client open while you use the dashboard.</p></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/static/arabic.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

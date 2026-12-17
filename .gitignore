@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+vision_history.sqlite3
+runs/
+datasets/*
+!datasets/.gitkeep
+models/*.pt
+/*.pt
+.env
+.env.*
+!.env.example
+.agents/
+.playwright-mcp/
