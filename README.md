@@ -11,24 +11,29 @@ LocalSight runs Ultralytics YOLO on a webcam or phone-camera feed and displays t
 ## Features
 
 - Single-camera live preview from a Windows webcam, DroidCam, or an HTTP(S) camera stream.
-- One-click detection and automatic polling, with an adjustable confidence threshold.
-- Bounding boxes and a responsive inspector showing the object name, confidence, and tracking ID for every detection.
+- Multiple YOLO models on the same camera feed, with per-model confidence, IoU, inference interval and priority.
+- Smart Auto, Sequential and Parallel scheduling, with GPU telemetry and CPU fallback.
+- Model-colored bounding boxes with original checkpoint labels, live model and class filters, and a responsive detection inspector.
+- Live diagnostics for loading, inference errors, raw and merged detections, rendered boxes, and GPU performance.
 - Session tracking across nearby frames. IDs can change when the camera moves quickly, objects overlap, or a track expires.
 - Searchable detection history, CSV export, analytics, and configurable local alerts.
-- Pretrained and custom YOLO checkpoint selection from the dashboard.
+- SQLite-backed model and display preferences, with class-aware merging and attribution to every contributing model.
 
 ## Models and training datasets
 
 | Checkpoint | Dataset | Classes | How it was obtained |
 | --- | --- | ---: | --- |
-| `yolo11n.pt` | COCO | 80 | Ultralytics pretrained model and the default for everyday objects. [YOLO11](https://docs.ultralytics.com/models/yolo11/) |
+| `yolo11n.pt` | COCO | 80 | Ultralytics pretrained model, enabled by default. [YOLO11](https://docs.ultralytics.com/models/yolo11/) |
+| `models/AI-Vision-55.pt` | Local Unified 55 v2 | 55 | Local custom detector, enabled by default. |
+| `yolov8n.pt` | COCO | 80 | Ultralytics pretrained detector. [YOLOv8](https://docs.ultralytics.com/models/yolov8/) |
 | `models/yolov8n-oiv7.pt` | Open Images V7 | 601 | Ultralytics pretrained model for a wider range of objects. [Weights](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n-oiv7.pt) |
 | `models/circuit-elements-yolo11n.pt` | Roboflow 100 Circuit Elements v1 | 31 | Fine-tuned from YOLO11n on schematic symbols. [Dataset](https://universe.roboflow.com/roboflow-100/circuit-elements/dataset/1) |
-| `best.pt` from the `unified55_yolov8n` run | Local Unified 55 v2 | 55 | Experimental YOLOv8n custom run using the merged and rebalanced datasets below. Select its project-relative path in **Models** if you have the checkpoint. |
 
-### Training in progress
+The **Models** page reads classes from the local checkpoints. Place trusted files at the listed paths. To add another trusted checkpoint, register its project-relative path in `app/model_config.py`.
 
-The **Unified 55 v2** YOLOv8n run is in progress as of December 17, 2026, with 100 epochs planned. It trains on the merged dataset at `datasets/unified_v2/data.yaml`, built from these five local source folders:
+### Unified 55 v2 training
+
+The **Unified 55 v2** YOLOv8n run completed 100 epochs. It used the merged dataset at `datasets/unified_v2/data.yaml`, built from these five local source folders:
 
 - `datasets/better noise.v1i.yolov8/`
 - `datasets/circuit-elements-rf100/`
@@ -58,31 +63,44 @@ The preparation script remaps class IDs, merges case-insensitive duplicates, con
 | Run | Best logged epoch | Image size | Precision | Recall | mAP50 | mAP50–95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Circuit Elements YOLO11n | 20 | 640 px | 56.23% | 8.58% | 7.53% | 3.50% |
-| Unified 55 YOLOv8n (in progress) | 55 | 640 px | 73.27% | 33.48% | 36.46% | 26.18% |
+| Unified 55 YOLOv8n (interim log) | 55 | 640 px | 73.27% | 33.48% | 36.46% | 26.18% |
 
 These are validation metrics from each run's `results.csv`, using the epoch with the highest logged mAP50–95 at the time of the December 17, 2026 check. The Unified 55 metrics are interim. The datasets differ, and no held-out test results were recorded. The custom checkpoints are experimental, especially Circuit Elements given its low recall.
 
 ## Run locally
 
-You need Windows, Python 3.11, Node.js 22.12+ or 24 LTS with npm, and a webcam or DroidCam source. The inference path currently requires an NVIDIA GPU and a CUDA-enabled PyTorch build. [Node.js downloads](https://nodejs.org/en/download) · [PyTorch installer](https://pytorch.org/get-started/locally/)
+You need Windows, Python 3.11, Node.js 22.12+ or 24 LTS with npm, and a webcam or DroidCam source. A CUDA-enabled PyTorch build enables GPU acceleration on NVIDIA hardware. LocalSight can also run inference on CPU. [Node.js downloads](https://nodejs.org/en/download) · [PyTorch installer](https://pytorch.org/get-started/locally/)
 
-Run these commands in PowerShell from the repository root:
+For a fresh checkout, create the virtual environment in PowerShell from the repository root.
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -c "import torch; print(torch.cuda.is_available())"
+```
+
+If the CUDA check prints `False` and you want GPU acceleration, install the Windows CUDA build recommended by the PyTorch installer into this virtual environment. Place at least one trusted checkpoint at its listed path. Checkpoint files are supplied separately, and inference only loads registered local files.
+
+With `.venv` ready, launch the app.
+
+```powershell
 .\Start-AIVision.ps1
 ```
 
-If the CUDA check prints `False`, install the Windows CUDA build recommended by the PyTorch installer into this virtual environment. The launcher builds the frontend, starts FastAPI, opens [localhost:8000](http://127.0.0.1:8000/), and writes server logs under `runs/`. A first detection may download `yolo11n.pt`.
+The launcher builds the frontend, starts FastAPI, and writes server logs under `runs/`. After upgrading, stop the previous LocalSight instance if it still owns port 8000, then run the launcher again. [Local dashboard](http://127.0.0.1:8000/)
 
 ### Connect a camera
 
 1. For a phone, open DroidCam on your phone and in the Windows client. Wait until the Windows client shows video. [DroidCam setup](https://droidcam.app/windows/)
 2. In **Cameras**, use webcam source `0`. If that opens another camera, disconnect and try `1`. You can also enter a direct HTTP(S) stream URL.
 3. Open **Live monitoring** and select **Run detection** or **Start auto**. Adjust **Camera rotation** in **Cameras** if the image is sideways.
-4. In **Models**, select a checkpoint. To use an experimental or newly trained checkpoint, enter its project-relative `.pt` path.
+4. In **Models**, turn on multiple checkpoints or select **Use only AI-Vision-55** to run the custom detector by itself. Switching keeps the camera connected and clears incompatible filters. Select **Save configuration** to keep model, inference, and display preferences after a restart.
+
+### Diagnose an empty preview
+
+If the video is playing and no boxes appear, open **Detection diagnostics** in Live Monitoring. Check whether frames are being processed, whether the backend returned objects, and whether display filters reduced the overlay count. Check the model's confidence threshold in **Models** for objects with lower scores.
+
+The RTX 5050 verification used the two local AI-Vision-55 validation images at confidence `0.15`. The browser rendered one `GPU` box on the first image and one `Bed` plus two `Shelf` boxes on the second. This was an integration check using known images, not a live-camera accuracy benchmark.
 
 ## Train with your own dataset
 

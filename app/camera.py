@@ -33,6 +33,23 @@ class CameraManager:
         self._error = ""
         self._fps = 0.0
         self._last_frame_time = 0.0
+        self._last_stream_frame = (-1, -1)
+        self._last_stream_at = 0.0
+        self._stream_fps = 0.0
+
+    def record_stream_frame(self, generation: int, frame_id: int) -> None:
+        with self._lock:
+            if generation != self._frame_generation or (generation, frame_id) <= self._last_stream_frame:
+                return
+            now = time.monotonic()
+            elapsed = now - self._last_stream_at
+            if generation == self._last_stream_frame[0] and 0 < elapsed < 1:
+                sample = 1 / elapsed
+                self._stream_fps = 0.85 * self._stream_fps + 0.15 * sample if self._stream_fps else sample
+            else:
+                self._stream_fps = 0
+            self._last_stream_at = now
+            self._last_stream_frame = (generation, frame_id)
 
     def connect(self, source_text: str) -> dict[str, Any]:
         source_text = source_text.strip()
@@ -161,8 +178,11 @@ class CameraManager:
                 "connected": self._connected and self._frame is not None,
                 "source": self._source,
                 "fps": round(self._fps, 1),
+                "stream_fps": round(self._stream_fps, 1) if self._last_stream_frame[0] == self._frame_generation
+                and time.monotonic() - self._last_stream_at < 2 else None,
                 "error": self._error,
                 "frame_id": self._frame_id,
+                "generation": self._frame_generation,
                 "width": width,
                 "height": height,
                 "rotation": self._rotation,

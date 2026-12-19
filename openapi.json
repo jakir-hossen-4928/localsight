@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LocalSight",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/": {
@@ -152,9 +152,39 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "number",
-              "default": 0.35,
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Confidence"
+            }
+          },
+          {
+            "name": "continuous",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Continuous"
+            }
+          },
+          {
+            "name": "poll_ms",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 100,
+              "default": 300,
+              "title": "Poll Ms"
             }
           }
         ],
@@ -274,6 +304,244 @@
           }
         }
       }
+    },
+    "/api/models": {
+      "get": {
+        "summary": "Models",
+        "operationId": "models_api_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/models/enable-all-check": {
+      "get": {
+        "summary": "Enable All Check",
+        "operationId": "enable_all_check_api_models_enable_all_check_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/models/{model_id}": {
+      "put": {
+        "summary": "Update Model",
+        "operationId": "update_model_api_models__model_id__put",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/models/actions/{action}": {
+      "post": {
+        "summary": "Configure Models",
+        "operationId": "configure_models_api_models_actions__action__post",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "enable-all",
+                "disable-all",
+                "reload",
+                "restore-defaults",
+                "save",
+                "select"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            }
+          },
+          {
+            "name": "confirmed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Confirmed"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inference": {
+      "put": {
+        "summary": "Update Inference",
+        "operationId": "update_inference_api_inference_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inference/display": {
+      "put": {
+        "summary": "Update Display",
+        "operationId": "update_display_api_inference_display_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplaySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gpu": {
+      "get": {
+        "summary": "Gpu Stats",
+        "operationId": "gpu_stats_api_gpu_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -312,6 +580,52 @@
         ],
         "title": "CameraRotationRequest"
       },
+      "DisplaySettings": {
+        "properties": {
+          "show_boxes": {
+            "type": "boolean",
+            "title": "Show Boxes",
+            "default": true
+          },
+          "show_confidence": {
+            "type": "boolean",
+            "title": "Show Confidence",
+            "default": true
+          },
+          "show_models": {
+            "type": "boolean",
+            "title": "Show Models",
+            "default": true
+          },
+          "show_tracking": {
+            "type": "boolean",
+            "title": "Show Tracking",
+            "default": false
+          },
+          "model_filter": {
+            "type": "string",
+            "maxLength": 150,
+            "title": "Model Filter",
+            "default": ""
+          },
+          "class_filter": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Class Filter",
+            "default": ""
+          },
+          "minimum_confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Minimum Confidence",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DisplaySettings"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -324,6 +638,47 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InferenceSettings": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "sequential",
+              "parallel",
+              "smart"
+            ],
+            "title": "Mode",
+            "default": "smart"
+          },
+          "merge_iou": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Merge Iou",
+            "default": 0.65
+          },
+          "class_mappings": {
+            "patternProperties": {
+              "\\S": {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 250,
+            "title": "Class Mappings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InferenceSettings"
       },
       "ModelRequest": {
         "properties": {
@@ -339,6 +694,54 @@
           "path"
         ],
         "title": "ModelRequest"
+      },
+      "ModelSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Confidence",
+            "default": 0.35
+          },
+          "iou": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Iou",
+            "default": 0.7
+          },
+          "interval_ms": {
+            "type": "integer",
+            "maximum": 5000.0,
+            "minimum": 50.0,
+            "title": "Interval Ms",
+            "default": 150
+          },
+          "priority": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Priority",
+            "default": 2
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "title": "Color"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "color"
+        ],
+        "title": "ModelSettings"
       },
       "ValidationError": {
         "properties": {

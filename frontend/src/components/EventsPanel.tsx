@@ -52,6 +52,11 @@ export function EventRow({
         <p className="truncate text-xs font-medium text-foreground">{eventLabel(event)}</p>
         <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
           {event.cameraName ?? "System"}
+          {event.models?.length
+            ? ` · ${event.models.map((model) => model.name).join(", ")}`
+            : event.model
+              ? ` · ${event.model}`
+              : ""}
           {event.trackId ? ` · TRACK ${event.trackId}` : ""}
           {event.confidence !== null ? ` · ${formatConfidence(event.confidence)}` : ""}
         </p>

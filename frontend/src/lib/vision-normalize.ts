@@ -134,6 +134,17 @@ export function normalizeBox(
   };
 }
 
+function modelSources(value: unknown) {
+  return Array.isArray(value)
+    ? value.flatMap((item) => {
+        const source = record(item);
+        const id = text(source["model_id"]);
+        const name = text(source["source_model"]);
+        return id && name ? [{ id, name }] : [];
+      })
+    : [];
+}
+
 function normalizeDetection(
   value: unknown,
   frameWidth: number | null,
@@ -157,13 +168,16 @@ function normalizeDetection(
     id,
     trackId,
     label,
+    classKey: text(source["class_key"]),
     category: text(first(source, ["category", "object_category"])),
     confidence: confidenceValue(first(source, ["confidence", "score", "probability"])),
     box: normalizeBox(boxValue, frameWidth, frameHeight),
     timestamp: detectedAt,
     firstSeen: nullableTimestamp(first(source, ["first_seen", "first_detected"])),
     lastSeen: nullableTimestamp(first(source, ["last_seen", "last_detected"])) ?? detectedAt,
-    source: text(first(source, ["source", "detection_source"])),
+    source: text(first(source, ["source_model", "source", "detection_source"])),
+    modelId: text(source["model_id"]),
+    models: modelSources(source["sources"]),
     cameraId: text(first(source, ["camera_id", "cameraId"])),
     description: text(first(source, ["description", "ai_description"])),
     primaryFunction: text(first(source, ["primary_function", "function"])),
@@ -201,6 +215,11 @@ export function normalizeDetectionFrame(payload: unknown): DetectionFrame {
     frameWidth,
     frameHeight,
     inferenceMs: numberValue(source["inference_ms"]),
+    inferenceFps: numberValue(source["inference_fps"]),
+    generation: numberValue(source["generation"]),
+    modelRevision: numberValue(source["model_revision"]),
+    rawCount: numberValue(source["raw_count"]),
+    fusedCount: numberValue(source["fused_count"]),
     timestamp: timestamp(first(source, ["timestamp", "frame_timestamp", "time"])),
   };
 }
@@ -232,6 +251,7 @@ export function normalizeEvent(payload: unknown): VisionEvent {
     severity,
     message: text(first(source, ["message", "description", "detail"])),
     model: text(first(source, ["model", "model_name"])),
+    models: modelSources(source["sources"]),
   };
 }
 
@@ -250,6 +270,7 @@ function normalizeCamera(payload: unknown): CameraStatus {
   const rotation = numberValue(source["rotation"]);
   return {
     id: text(first(source, ["camera_id", "id"])) ?? "droidcam-01",
+    generation: numberValue(source["generation"]),
     name: text(first(source, ["name", "camera_name"])) ?? "DroidCam",
     source: text(first(source, ["source", "url", "stream_url"])),
     connected:
@@ -258,6 +279,7 @@ function normalizeCamera(payload: unknown): CameraStatus {
     resolution:
       text(first(source, ["resolution"])) ?? (width && height ? `${width}×${height}` : null),
     fps: numberValue(first(source, ["fps", "camera_fps"])),
+    streamFps: numberValue(source["stream_fps"]),
     width,
     height,
     rotation: rotation === 90 || rotation === 180 || rotation === 270 ? rotation : 0,
@@ -323,6 +345,17 @@ export function normalizeStatus(payload: unknown): BackendStatus {
     modelName: activeModel,
     models,
     gpuName: text(first(gpu, ["name", "model"])) ?? text(first(source, ["gpu_name"])),
+    gpu: {
+      name: text(gpu["name"]),
+      cuda_available: boolValue(gpu["cuda_available"]),
+      utilization: numberValue(gpu["utilization"]),
+      temperature: numberValue(gpu["temperature"]),
+      total_mib: numberValue(gpu["total_mib"]),
+      free_mib: numberValue(gpu["free_mib"]),
+      used_mib: numberValue(gpu["used_mib"]),
+      allocated_mib: numberValue(gpu["allocated_mib"]),
+      reserved_mib: numberValue(gpu["reserved_mib"]),
+    },
     backendVersion: text(first(source, ["version", "backend_version"])),
     detector: text(first(detector, ["name", "model", "path"])) ?? text(detectorValue),
     modelLoaded: detector["loaded"] === true,

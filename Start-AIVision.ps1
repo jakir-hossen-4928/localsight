@@ -41,7 +41,9 @@ function Test-Dashboard {
         $Status = Invoke-RestMethod -Uri "$Dashboard/api/status" -TimeoutSec 2
         if (-not $Status.camera) { return $false }
         $HomePage = Invoke-WebRequest -Uri $Dashboard -UseBasicParsing -TimeoutSec 2
-        if ($HomePage.Content -notmatch 'id="root"') { throw 'An older dashboard server owns port 8000.' }
+        if ($HomePage.Content -notmatch 'id="root"' -or $null -eq $Status.detector.active_models) {
+            throw 'An older dashboard server owns port 8000. Stop that LocalSight process and run this launcher again.'
+        }
         return $true
     }
     catch {

@@ -15,10 +15,10 @@ import {
   Square,
   Video,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useVisionSystem } from "@/lib/use-vision-system";
-import type { Detection } from "@/lib/vision-types";
+import type { Detection, DisplaySettings, ManagedModel } from "@/lib/vision-types";
 import {
   detectionKey,
   downloadBlob,
@@ -35,6 +35,9 @@ function DetectionOverlay({
   showBoxes,
   showTracking,
   showTrails,
+  showConfidence,
+  showModels,
+  color,
   onSelect,
 }: {
   detection: Detection;
@@ -43,6 +46,9 @@ function DetectionOverlay({
   showBoxes: boolean;
   showTracking: boolean;
   showTrails: boolean;
+  showConfidence: boolean;
+  showModels: boolean;
+  color: string | undefined;
   onSelect: () => void;
 }) {
   const box = detection.box ? transformBox(detection.box, 0, mirror) : null;
@@ -82,15 +88,21 @@ function DetectionOverlay({
             top: `${box.y * 100}%`,
             width: `${box.width * 100}%`,
             height: `${box.height * 100}%`,
+            borderColor: color,
           }}
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: selected ? 1 : 0.85, scale: 1 }}
           transition={{ duration: 0.18 }}
           onClick={onSelect}
         >
-          <span className="absolute -top-7 left-[-1.5px] flex h-6 max-w-56 items-center gap-2 rounded-t-md bg-detection px-2 font-mono text-[10px] font-semibold whitespace-nowrap text-white shadow-xs">
-            <span className="truncate uppercase">{detection.label}</span>
-            <span>{formatConfidence(detection.confidence)}</span>
+          <span
+            title={detection.models?.map((model) => model.name).join(", ")}
+            style={{ backgroundColor: color }}
+            className="absolute -top-7 left-[-1.5px] flex h-6 max-w-64 items-center gap-2 rounded-t-md bg-detection px-2 font-mono text-[10px] font-semibold whitespace-nowrap text-white shadow-xs"
+          >
+            <span className="truncate">{detection.label}</span>
+            {showConfidence && <span>{formatConfidence(detection.confidence)}</span>}
+            {showModels && detection.source && <span className="truncate">{detection.source}</span>}
           </span>
           {showTracking && detection.trackId ? (
             <span className="absolute -bottom-6 left-[-1.5px] rounded-b-md bg-foreground/85 px-2 py-0.5 font-mono text-[9px] whitespace-nowrap text-background">
@@ -100,6 +112,111 @@ function DetectionOverlay({
         </motion.button>
       ) : null}
     </>
+  );
+}
+
+function DetectionDisplay({
+  display,
+  models,
+  classes,
+  busy,
+  update,
+}: {
+  display: DisplaySettings;
+  models: ManagedModel[];
+  classes: [string, string][];
+  busy: boolean;
+  update: (patch: Partial<DisplaySettings>) => void;
+}) {
+  return (
+    <fieldset
+      disabled={busy}
+      aria-label="Detection display"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border p-3 text-xs"
+    >
+      <label className="flex items-center gap-1.5">
+        Model
+        <select
+          aria-label="Filter detections by model"
+          className="max-w-40 rounded-md border border-border bg-card p-1.5"
+          value={display.model_filter}
+          onChange={(event) => update({ model_filter: event.target.value })}
+        >
+          <option value="">All models</option>
+          {models
+            .filter((model) => model.settings.enabled || model.id === display.model_filter)
+            .map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.name}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-1.5">
+        Class
+        <select
+          aria-label="Filter detections by class"
+          className="max-w-40 rounded-md border border-border bg-card p-1.5"
+          value={display.class_filter}
+          onChange={(event) => update({ class_filter: event.target.value })}
+        >
+          <option value="">All classes</option>
+          {classes.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {(
+        [
+          ["show_confidence", "Confidence scores"],
+          ["show_models", "Model names"],
+          ["show_tracking", "Tracking IDs"],
+        ] as const
+      ).map(([field, label]) => (
+        <label key={field} className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={display[field]}
+            onChange={(event) => update({ [field]: event.target.checked })}
+          />
+          {label}
+        </label>
+      ))}
+      <label className="flex items-center gap-2">
+        Minimum displayed confidence
+        <input
+          key={display.minimum_confidence}
+          type="number"
+          min="0"
+          max="100"
+          step="1"
+          defaultValue={Math.round(display.minimum_confidence * 100)}
+          className="w-16 rounded-md border border-border bg-card p-1.5"
+          onBlur={(event) => {
+            const input = event.currentTarget;
+            if (
+              input.value &&
+              input.validity.valid &&
+              input.valueAsNumber / 100 !== display.minimum_confidence
+            )
+              update({ minimum_confidence: input.valueAsNumber / 100 });
+            else input.value = String(Math.round(display.minimum_confidence * 100));
+          }}
+        />
+        %
+      </label>
+      {(display.model_filter || display.class_filter || display.minimum_confidence > 0) && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => update({ model_filter: "", class_filter: "", minimum_confidence: 0 })}
+        >
+          Show all detections
+        </Button>
+      )}
+    </fieldset>
   );
 }
 
@@ -114,9 +231,13 @@ export function CameraWorkspace({
     api,
     status,
     settings,
-    updateSettings,
+    modelOverview,
+    updateDisplay,
+    metrics,
     connectionState,
     statusError,
+    modelError,
+    detectionError,
     detections,
     frame,
     selectedId,
@@ -134,27 +255,100 @@ export function CameraWorkspace({
   const containerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const confidenceId = useId();
+  const display = modelOverview?.display ?? {
+    show_boxes: settings.showBoxes,
+    show_tracking: settings.showTracking,
+    show_models: true,
+    show_confidence: true,
+    model_filter: "",
+    class_filter: "",
+    minimum_confidence: 0,
+  };
+  const displayMutation = useMutation({
+    mutationFn: updateDisplay,
+    onError: (error) =>
+      toast.error(
+        error instanceof Error ? error.message : "Display settings could not be applied.",
+      ),
+  });
+  const activeModels = modelOverview?.models.filter((model) => model.settings.enabled) ?? [];
+  const modelFilter = activeModels.some((model) => model.id === display.model_filter)
+    ? display.model_filter
+    : "";
+  const className = (name: string) =>
+    name.toLowerCase().replaceAll("_", " ").trim().replace(/\s+/g, " ");
+  const aliases = Object.fromEntries(
+    Object.entries(modelOverview?.inference.class_mappings ?? {}).map(([alias, name]) => [
+      className(alias),
+      className(name),
+    ]),
+  );
+  const belongsToModel = (item: Detection) =>
+    !modelFilter ||
+    item.modelId === modelFilter ||
+    item.models?.some((model) => model.id === modelFilter);
+  const filterModels = activeModels.filter((model) => !modelFilter || model.id === modelFilter);
+  const classes = new Map<string, string>();
+  for (const model of filterModels) {
+    for (const label of model.classes ?? [])
+      classes.set(aliases[className(label)] ?? className(label), label);
+  }
+  for (const item of detections.filter(belongsToModel)) {
+    classes.set(item.classKey ?? className(item.label), item.label);
+  }
+  const classFilter = classes.has(display.class_filter) ? display.class_filter : "";
+  const visibleDetections = detections.filter(
+    (item) =>
+      belongsToModel(item) &&
+      (!classFilter || (item.classKey ?? className(item.label)) === classFilter) &&
+      (item.confidence ?? 0) >= display.minimum_confidence,
+  );
   const [fullscreenActive, setFullscreenActive] = useState(false);
   const [layout, setLayout] = useState<1 | 2 | 4 | 9>(1);
   const [streamError, setStreamError] = useState(false);
   const [streamNonce, setStreamNonce] = useState(0);
-  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
+  const [imageSize, setImageSize] = useState<{ key: string; width: number; height: number } | null>(
+    null,
+  );
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const backendConnected = connectionState === "connected";
   const camera = status?.camera ?? null;
   const cameraConnected = backendConnected && (camera?.connected ?? false);
   const streamVisible = cameraConnected && !streamError;
-  const frameWidth = camera?.width || imageSize?.width || 1280;
-  const frameHeight = camera?.height || imageSize?.height || 720;
+  const streamKey = `${api.streamUrl()}-${camera?.generation ?? camera?.rotation}-${streamNonce}`;
+  const videoSize = imageSize?.key === streamKey ? imageSize : null;
+  const frameWidth = videoSize?.width || camera?.width || 1280;
+  const frameHeight = videoSize?.height || camera?.height || 720;
   const scale = Math.min(stageSize.width / frameWidth, stageSize.height / frameHeight);
   const overlayWidth = frameWidth * scale;
   const overlayHeight = frameHeight * scale;
   const aligned =
-    imageSize?.width === frameWidth &&
-    imageSize.height === frameHeight &&
-    frame?.frameWidth === frameWidth &&
-    frame.frameHeight === frameHeight;
+    videoSize &&
+    frame?.frameWidth &&
+    frame.frameHeight &&
+    scale > 0 &&
+    (frame.generation == null ||
+      camera?.generation == null ||
+      frame.generation === camera.generation) &&
+    Math.abs(frame.frameWidth / frame.frameHeight / (frameWidth / frameHeight) - 1) < 0.01;
+
+  useEffect(() => {
+    if (!streamVisible) return;
+    // MJPEG image dimensions can become available before the browser dispatches load.
+    const measure = () => {
+      const image = imageRef.current;
+      if (!image?.naturalWidth || !image.naturalHeight) return;
+      const { naturalWidth: width, naturalHeight: height } = image;
+      setImageSize((previous) =>
+        previous?.key === streamKey && previous.width === width && previous.height === height
+          ? previous
+          : { key: streamKey, width, height },
+      );
+    };
+    measure();
+    const timer = window.setInterval(measure, 200);
+    return () => window.clearInterval(timer);
+  }, [streamKey, streamVisible]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -312,7 +506,7 @@ export function CameraWorkspace({
         >
           {streamVisible ? (
             <img
-              key={`${camera?.rotation}-${streamNonce}`}
+              key={streamKey}
               ref={imageRef}
               src={`${api.streamUrl()}${api.streamUrl().includes("?") ? "&" : "?"}retry=${streamNonce}`}
               alt="Live backend-provided MJPEG camera stream"
@@ -322,11 +516,6 @@ export function CameraWorkspace({
               crossOrigin="anonymous"
               className="absolute inset-0 size-full object-contain"
               style={{ transform: settings.mirror ? "scaleX(-1)" : undefined }}
-              onLoad={(event) => {
-                const image = event.currentTarget;
-                if (image.naturalWidth && image.naturalHeight)
-                  setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
-              }}
               onError={() => setStreamError(true)}
             />
           ) : (
@@ -396,14 +585,19 @@ export function CameraWorkspace({
               className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
               style={{ width: overlayWidth, height: overlayHeight }}
             >
-              {detections.map((detection) => (
+              {visibleDetections.map((detection) => (
                 <DetectionOverlay
                   key={detectionKey(detection)}
                   detection={detection}
                   selected={selectedId === detectionKey(detection)}
                   mirror={settings.mirror}
-                  showBoxes={settings.showBoxes}
-                  showTracking={settings.showTracking}
+                  showBoxes={display.show_boxes}
+                  showTracking={display.show_tracking}
+                  showConfidence={display.show_confidence}
+                  showModels={display.show_models}
+                  color={
+                    activeModels.find((model) => model.id === detection.modelId)?.settings.color
+                  }
                   showTrails={settings.showTrails}
                   onSelect={() => setSelectedId(detectionKey(detection))}
                 />
@@ -462,7 +656,7 @@ export function CameraWorkspace({
             <Button
               onClick={startAutoDetection}
               disabled={!cameraConnected || isDetecting}
-              title={`Detection interval: ${settings.pollingMs} ms`}
+              title={`Detection display refresh: ${settings.pollingMs} ms`}
             >
               <Play className="size-3.5" />
               Start auto
@@ -489,37 +683,109 @@ export function CameraWorkspace({
           </Button>
           <Button
             size="icon"
-            variant={settings.showBoxes ? "secondary" : "ghost"}
-            onClick={() => updateSettings({ showBoxes: !settings.showBoxes })}
+            variant={display.show_boxes ? "secondary" : "ghost"}
+            onClick={() => displayMutation.mutate({ show_boxes: !display.show_boxes })}
+            disabled={displayMutation.isPending}
             aria-label="Toggle bounding boxes"
-            aria-pressed={settings.showBoxes}
+            aria-pressed={display.show_boxes}
             title="Bounding boxes"
           >
             <ScanLine className="size-4" />
           </Button>
-          <div className="ml-auto flex min-w-44 items-center gap-2 rounded-lg bg-secondary px-3 py-2">
-            <label
-              htmlFor={confidenceId}
-              className="text-[10px] font-medium whitespace-nowrap text-muted-foreground"
-            >
-              CONFIDENCE
-            </label>
-            <input
-              id={confidenceId}
-              type="range"
-              min="0.05"
-              max="0.95"
-              step="0.05"
-              value={settings.confidenceThreshold}
-              onChange={(event) =>
-                updateSettings({ confidenceThreshold: Number(event.target.value) })
-              }
-              className="h-1 min-w-14 flex-1 cursor-pointer"
-            />
-            <span className="w-9 text-right font-mono text-[10px] text-foreground">
-              {settings.confidenceThreshold.toFixed(2)}
-            </span>
-          </div>
+        </div>
+        <DetectionDisplay
+          display={{ ...display, model_filter: modelFilter, class_filter: classFilter }}
+          models={modelOverview?.models ?? []}
+          classes={[...classes].sort((a, b) => a[1].localeCompare(b[1]))}
+          busy={displayMutation.isPending}
+          update={displayMutation.mutate}
+        />
+        <div
+          className="flex flex-wrap items-center gap-2 border-t border-border p-3 text-xs text-muted-foreground"
+          aria-label="Live inference metrics"
+        >
+          {activeModels.map((model) => (
+            <Badge key={model.id}>
+              <span
+                className="mr-1 inline-block size-2 rounded-full"
+                style={{ background: model.settings.color }}
+              />
+              {model.name}
+            </Badge>
+          ))}
+          <span>{activeModels.length} active models</span>
+          <span>Device {status?.device ?? "waiting for inference"}</span>
+          <span>Video {streamVisible ? (camera?.streamFps?.toFixed(1) ?? "—") : "—"} FPS</span>
+          <span>
+            Inference {(detectionState === "running" ? (metrics?.inferenceFps ?? 0) : 0).toFixed(1)}{" "}
+            FPS
+          </span>
+          <span>Latency {metrics?.latencyMs == null ? "—" : `${metrics.latencyMs} ms`}</span>
+          <span>
+            GPU {metrics?.gpuUtilization == null ? "unavailable" : `${metrics.gpuUtilization}%`}
+          </span>
+          <span>
+            VRAM{" "}
+            {metrics?.vramUsedGb == null || metrics.vramTotalGb == null
+              ? "unavailable"
+              : `${metrics.vramUsedGb.toFixed(1)} / ${metrics.vramTotalGb.toFixed(1)} GiB`}
+          </span>
+        </div>
+        <div className="space-y-2 border-t border-border p-3 text-xs">
+          <p role="status" className="text-muted-foreground">
+            {detectionState === "running" && detections.length === 0
+              ? frame?.inferenceMs == null
+                ? "Waiting for a successful inference"
+                : "No objects detected"
+              : detections.length > 0 && visibleDetections.length === 0
+                ? "No detections match the display filters"
+                : `${visibleDetections.length} visible · ${detections.length} received`}
+          </p>
+          {(detectionError || modelError || status?.detectorError) && (
+            <p role="alert" className="break-words text-critical">
+              {detectionError ??
+                (modelError instanceof Error ? modelError.message : status?.detectorError)}
+            </p>
+          )}
+          <details>
+            <summary className="cursor-pointer font-medium">Detection diagnostics</summary>
+            <p className="my-2 text-muted-foreground">
+              Frame boxes before fusion {frame?.rawCount ?? "—"} · After fusion{" "}
+              {frame?.fusedCount ?? "—"} · Received {detections.length} · Overlays{" "}
+              {aligned && display.show_boxes
+                ? visibleDetections.filter((item) => item.box).length
+                : 0}
+            </p>
+            {modelOverview?.models
+              .filter((model) => model.settings.enabled || model.loading)
+              .map((model) => (
+                <div key={model.id} className="space-y-1 border-t border-border py-2">
+                  <p className="font-medium">
+                    {model.name} ·{" "}
+                    {model.loading
+                      ? "Loading"
+                      : model.error
+                        ? "Error"
+                        : model.loaded
+                          ? "Loaded"
+                          : "Waiting to load"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {model.classes?.length ?? "—"} classes · {model.device ?? "Device unavailable"}{" "}
+                    · {model.runs} frames processed · {model.last_raw_count ?? "—"} last raw
+                    detections ·{" "}
+                    {model.last_latency_ms == null
+                      ? "Latency unavailable"
+                      : `${model.last_latency_ms} ms`}
+                  </p>
+                  <p className="text-muted-foreground">
+                    Last success{" "}
+                    {model.last_success ? new Date(model.last_success).toLocaleTimeString() : "—"} ·
+                    Last error {model.error || "—"}
+                  </p>
+                </div>
+              ))}
+          </details>
         </div>
       </div>
     </Panel>

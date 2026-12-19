@@ -56,7 +56,7 @@ function ChartTooltip({
 }
 
 export function AnalyticsPanel() {
-  const { events, metricsHistory, connectionState } = useVisionSystem();
+  const { events, metricsHistory, connectionState, modelOverview } = useVisionSystem();
   const data = useMemo(() => {
     const activityMap = new Map<string, number>();
     const objectsMap = new Map<string, number>();
@@ -75,8 +75,10 @@ export function AnalyticsPanel() {
       }
       const camera = event.cameraName ?? "Unspecified";
       camerasMap.set(camera, (camerasMap.get(camera) ?? 0) + 1);
-      const model = event.model ?? "Unspecified";
-      modelsMap.set(model, (modelsMap.get(model) ?? 0) + 1);
+      const sources = event.models?.length
+        ? event.models.map((model) => model.name)
+        : [event.model ?? "Unspecified"];
+      for (const model of sources) modelsMap.set(model, (modelsMap.get(model) ?? 0) + 1);
     });
     const toRows = (map: Map<string, number>) =>
       [...map.entries()]
@@ -271,7 +273,7 @@ export function AnalyticsPanel() {
       <Panel className="overflow-hidden">
         <PanelHeader
           title="Detection source"
-          description="History records by model"
+          description="History records by contributing model"
           action={<Database className="size-4 text-muted-foreground" />}
         />
         <div className="p-4">
@@ -292,6 +294,37 @@ export function AnalyticsPanel() {
               </div>
             </div>
           ))}
+        </div>
+      </Panel>
+      <Panel className="overflow-hidden xl:col-span-2">
+        <PanelHeader title="Model performance" description="Current backend session" />
+        <div className="overflow-x-auto p-4">
+          <table className="w-full text-left text-xs">
+            <thead className="text-muted-foreground">
+              <tr>
+                {["Model", "Inferences", "Detections", "Errors", "Avg. latency"].map((label) => (
+                  <th key={label} scope="col" className="px-2 pb-2">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {modelOverview?.models.map((model) => (
+                <tr className="border-t border-border" key={model.id}>
+                  <th scope="row" className="p-2 font-medium">
+                    {model.name}
+                  </th>
+                  <td className="p-2">{model.runs}</td>
+                  <td className="p-2">{model.detections}</td>
+                  <td className="p-2">{model.errors}</td>
+                  <td className="p-2">
+                    {model.average_latency_ms == null ? "—" : `${model.average_latency_ms} ms`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Panel>
       <Panel className="overflow-hidden xl:col-span-2">

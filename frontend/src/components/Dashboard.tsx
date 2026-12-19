@@ -15,10 +15,11 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useVisionSystem } from "@/lib/use-vision-system";
 import type { ViewId } from "@/lib/vision-types";
 import { detectionKey, formatConfidence, formatTime } from "@/lib/vision-utils";
+import { ModelControls } from "./ModelControls";
 import { CameraWorkspace } from "./CameraWorkspace";
 import { EventsPanel, EventRow, RecentEvents } from "./EventsPanel";
 import { IntelligencePanel } from "./IntelligencePanel";
-import { CameraControls, DatasetPanel, ModelControls, SettingsPanel } from "./DashboardControls";
+import { CameraControls, DatasetPanel, SettingsPanel } from "./DashboardControls";
 import { Badge, Button, EmptyState, Panel, PanelHeader } from "./ui";
 
 const AnalyticsPanel = lazy(() =>

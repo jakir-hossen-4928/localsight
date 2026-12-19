@@ -16,6 +16,8 @@ import type {
   ConnectionState,
   DetectionFrame,
   DetectionState,
+  DisplaySettings,
+  ModelOverview,
   MetricSample,
   SystemMetrics,
   VisionEvent,
@@ -49,7 +51,7 @@ function readSettings(): VisionSettings {
           ? saved.confidenceThreshold
           : DEFAULT_SETTINGS.confidenceThreshold,
       pollingMs:
-        typeof saved?.pollingMs === "number" && saved.pollingMs >= 500 && saved.pollingMs <= 10000
+        typeof saved?.pollingMs === "number" && saved.pollingMs >= 100 && saved.pollingMs <= 5000
           ? saved.pollingMs
           : DEFAULT_SETTINGS.pollingMs,
       cameraSource:
@@ -69,13 +71,23 @@ function useVisionState() {
   const queryClient = useQueryClient();
   const [settings, setSettings] = useState(readSettings);
   const [rules, setRules] = useState(DEFAULT_RULES);
-  const [frame, setFrame] = useState<DetectionFrame | null>(null);
+  const [latestFrame, setFrame] = useState<DetectionFrame | null>(null);
+  const [detectionError, setDetectionError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detectionState, setDetectionState] = useState<DetectionState>("stopped");
+  const [detectionState, setDetectionState] = useState<DetectionState>(() => {
+    try {
+      return sessionStorage.getItem("localsight-auto-detection") === "running"
+        ? "running"
+        : "stopped";
+    } catch {
+      return "stopped";
+    }
+  });
   const [isDetecting, setIsDetecting] = useState(false);
   const [alerts, setAlerts] = useState<VisionEvent[]>([]);
   const [dismissedAlertIds, setDismissedAlertIds] = useState<Set<string>>(new Set());
   const [metricsHistory, setMetricsHistory] = useState<MetricSample[]>([]);
+  const lastMetric = useRef("");
   const controller = useRef<AbortController | null>(null);
   const misses = useRef(0);
   const previous = useRef(new Set<string>());
@@ -87,7 +99,7 @@ function useVisionState() {
     queryKey: statusKey,
     queryFn: ({ signal }) => api.status(signal),
     retry: 1,
-    refetchInterval: 4000,
+    refetchInterval: 2000,
   });
   const history = useQuery({
     queryKey: historyKey,
@@ -96,6 +108,54 @@ function useVisionState() {
     refetchInterval: 8000,
   });
   const status = statusQuery.data ?? null;
+  const modelsKey = ["vision-models", settings.baseUrl];
+  const modelsQuery = useQuery({
+    queryKey: modelsKey,
+    queryFn: ({ signal }) => api.models(signal),
+    enabled: status !== null && !statusQuery.isError,
+    refetchInterval: 2000,
+    retry: false,
+  });
+  const cameraGeneration = status?.camera?.generation;
+  const modelRevision = modelsQuery.data?.revision;
+  const frame =
+    latestFrame &&
+    !(
+      latestFrame.generation != null &&
+      cameraGeneration != null &&
+      latestFrame.generation < cameraGeneration
+    ) &&
+    !(
+      latestFrame.modelRevision != null &&
+      modelRevision != null &&
+      latestFrame.modelRevision < modelRevision
+    )
+      ? latestFrame
+      : null;
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("localsight-auto-detection", detectionState);
+    } catch {
+      /* Session storage is optional. */
+    }
+  }, [detectionState]);
+  function acceptModels(overview: ModelOverview) {
+    void queryClient.cancelQueries({ queryKey: modelsKey });
+    queryClient.setQueryData(modelsKey, overview);
+    void queryClient.invalidateQueries({ queryKey: statusKey });
+  }
+  async function updateDisplay(patch: Partial<DisplaySettings>) {
+    if (!modelsQuery.data) {
+      setSettings((current) => ({
+        ...current,
+        showBoxes: patch.show_boxes ?? current.showBoxes,
+        showTracking: patch.show_tracking ?? current.showTracking,
+        confidenceThreshold: patch.minimum_confidence ?? current.confidenceThreshold,
+      }));
+      return;
+    }
+    acceptModels(await api.updateDisplay({ ...modelsQuery.data.display, ...patch }));
+  }
   const cameraConnected = !statusQuery.isError && status?.camera?.connected === true;
   const connectionState: ConnectionState = statusQuery.isPending
     ? "connecting"
@@ -120,16 +180,17 @@ function useVisionState() {
       /* Storage is optional. */
     }
   }, [settings]);
-  const clearFrame = useCallback(() => {
+  const clearFrame = useCallback((preserveAlerts = false) => {
     controller.current?.abort();
     setFrame(null);
+    setDetectionError(null);
     setSelectedId(null);
-    previous.current.clear();
+    if (!preserveAlerts) previous.current.clear();
   }, []);
   useEffect(() => {
     clearFrame();
     return () => controller.current?.abort();
-  }, [api, settings.confidenceThreshold, clearFrame]);
+  }, [api, clearFrame]);
 
   const addAlert = useCallback(
     (type: string, label: string | null, message: string, severity: VisionEvent["severity"]) => {
@@ -184,69 +245,80 @@ function useVisionState() {
   const metrics: SystemMetrics | null = status
     ? {
         cameraFps: status.camera?.fps ?? null,
-        inferenceFps: null,
+        inferenceFps: frame?.inferenceFps ?? null,
         latencyMs: frame?.inferenceMs ?? null,
-        gpuUtilization: null,
-        vramUsedGb: null,
-        vramTotalGb: null,
+        gpuUtilization: status.gpu?.utilization ?? null,
+        vramUsedGb: status.gpu?.used_mib == null ? null : status.gpu.used_mib / 1024,
+        vramTotalGb: status.gpu?.total_mib == null ? null : status.gpu.total_mib / 1024,
         cpuUtilization: null,
         cudaAvailable: status.cudaAvailable,
         timestamp: new Date(statusQuery.dataUpdatedAt).toISOString(),
       }
     : null;
 
-  const detect = useCallback(async () => {
-    if (!cameraConnected || controller.current || document.hidden) return;
-    const request = new AbortController();
-    controller.current = request;
-    setIsDetecting(true);
-    try {
-      const result = await api.detect(settings.confidenceThreshold, request.signal);
-      if (request.signal.aborted) return;
-      misses.current = 0;
-      setFrame(result);
-      setSelectedId((current) =>
-        result.detections.some((item) => detectionKey(item) === current)
-          ? current
-          : result.detections[0]
-            ? detectionKey(result.detections[0])
-            : null,
-      );
-      const labels = new Set(result.detections.map((object) => object.label.toLowerCase()));
-      for (const label of labels) {
-        if (
-          !previous.current.has(label) &&
-          ((rules.personDetected && label === "person") ||
-            (rules.selectedObject && label === rules.selectedObjectLabel.trim().toLowerCase()))
-        ) {
-          addAlert("configured_alert", label, `Detection alert for ${label}.`, "warning");
+  const detect = useCallback(
+    async (pollMs?: number) => {
+      if (!cameraConnected || controller.current || document.hidden) return;
+      const request = new AbortController();
+      controller.current = request;
+      setIsDetecting(true);
+      try {
+        const result = await api.detect(request.signal, pollMs);
+        if (request.signal.aborted) return;
+        misses.current = 0;
+        setDetectionError(null);
+        setFrame(result);
+        setSelectedId((current) =>
+          result.detections.some((item) => detectionKey(item) === current)
+            ? current
+            : result.detections[0]
+              ? detectionKey(result.detections[0])
+              : null,
+        );
+        if (result.inferenceMs == null || lastMetric.current === result.timestamp) return;
+        lastMetric.current = result.timestamp;
+        const labels = new Set(
+          result.detections.map((object) => object.classKey ?? object.label.toLowerCase()),
+        );
+        for (const label of labels) {
+          if (
+            !previous.current.has(label) &&
+            ((rules.personDetected && label === "person") ||
+              (rules.selectedObject && label === rules.selectedObjectLabel.trim().toLowerCase()))
+          ) {
+            addAlert("configured_alert", label, `Detection alert for ${label}.`, "warning");
+          }
         }
+        previous.current = labels;
+        setMetricsHistory((old) =>
+          [
+            ...old,
+            {
+              cameraFps: null,
+              inferenceFps: result.inferenceFps ?? null,
+              latencyMs: result.inferenceMs ?? null,
+              gpuUtilization: null,
+              vramUsedGb: null,
+              vramTotalGb: null,
+              cpuUtilization: null,
+              cudaAvailable: null,
+              timestamp: result.timestamp,
+            },
+          ].slice(-60),
+        );
+      } catch (error) {
+        if (!request.signal.aborted) {
+          const message = error instanceof Error ? error.message : "Detection failed.";
+          setDetectionError(message);
+          if (misses.current++ === 0) toast.error(message);
+        }
+      } finally {
+        controller.current = null;
+        setIsDetecting(false);
       }
-      previous.current = labels;
-      setMetricsHistory((old) =>
-        [
-          ...old,
-          {
-            cameraFps: null,
-            inferenceFps: null,
-            latencyMs: result.inferenceMs ?? null,
-            gpuUtilization: null,
-            vramUsedGb: null,
-            vramTotalGb: null,
-            cpuUtilization: null,
-            cudaAvailable: null,
-            timestamp: result.timestamp,
-          },
-        ].slice(-60),
-      );
-    } catch (error) {
-      if (!request.signal.aborted && misses.current++ === 0)
-        toast.error(error instanceof Error ? error.message : "Detection failed.");
-    } finally {
-      controller.current = null;
-      setIsDetecting(false);
-    }
-  }, [api, settings.confidenceThreshold, cameraConnected, rules, addAlert]);
+    },
+    [api, cameraConnected, rules, addAlert],
+  );
 
   useEffect(() => {
     if (detectionState !== "running" || !cameraConnected) return;
@@ -254,7 +326,7 @@ function useVisionState() {
     let stopped = false;
     async function tick() {
       if (stopped || document.hidden) return;
-      await detect();
+      await detect(settings.pollingMs);
       if (!stopped && !document.hidden)
         timer = window.setTimeout(
           tick,
@@ -283,8 +355,13 @@ function useVisionState() {
     settings,
     rules,
     status,
+    modelOverview: modelsQuery.data,
+    modelError: modelsQuery.error,
+    acceptModels,
+    updateDisplay,
     connectionState,
     detectionState,
+    detectionError,
     detections,
     frame,
     events,

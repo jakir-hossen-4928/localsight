@@ -2,6 +2,10 @@ import { normalizeDetectionFrame, normalizeEvents, normalizeStatus } from "./vis
 import type {
   BackendStatus,
   DetectionFrame,
+  DisplaySettings,
+  InferenceSettings,
+  ModelOverview,
+  ModelSettings,
   Rotation,
   VisionEvent,
   VisionSettings,
@@ -11,7 +15,7 @@ export const DEFAULT_SETTINGS: VisionSettings = {
   baseUrl: import.meta.env["VITE_API_BASE_URL"] ?? "",
   streamPath: "/api/camera/stream.mjpg",
   confidenceThreshold: 0.35,
-  pollingMs: 1300,
+  pollingMs: 300,
   cameraSource: "0",
   showBoxes: true,
   showTracking: false,
@@ -97,9 +101,9 @@ export class VisionApi {
     return normalizeStatus(await this.request("/api/status", { signal }));
   }
 
-  async detect(confidence: number, signal: AbortSignal): Promise<DetectionFrame> {
+  async detect(signal: AbortSignal, pollMs?: number): Promise<DetectionFrame> {
     const payload = await this.request(
-      `/api/detect?confidence=${encodeURIComponent(confidence)}`,
+      pollMs ? `/api/detect?continuous=true&poll_ms=${pollMs}` : "/api/detect",
       { method: "POST", signal },
       30_000,
     );
@@ -130,8 +134,42 @@ export class VisionApi {
     return this.command<{ camera: { rotation: Rotation } }>("/api/camera/rotation", { degrees });
   }
 
-  selectModel(path: string) {
-    return this.command<{ ok: boolean; model: string }>("/api/model", { path });
+  models(signal: AbortSignal) {
+    return this.request<ModelOverview>("/api/models", { signal });
+  }
+
+  enableAllCheck() {
+    return this.request<{ warning: string | null }>("/api/models/enable-all-check");
+  }
+
+  modelAction(action: string, modelId?: string, confirmed = false) {
+    const search = new URLSearchParams({ confirmed: String(confirmed) });
+    if (modelId) search.set("model_id", modelId);
+    return this.command<ModelOverview>(
+      `/api/models/actions/${action}?${search}`,
+      undefined,
+      30_000,
+    );
+  }
+
+  private config(path: string, body: unknown) {
+    return this.request<ModelOverview>(path, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  updateModel(id: string, settings: ModelSettings) {
+    return this.config(`/api/models/${id.split("/").map(encodeURIComponent).join("/")}`, settings);
+  }
+
+  updateInference(settings: InferenceSettings) {
+    return this.config("/api/inference", settings);
+  }
+
+  updateDisplay(settings: DisplaySettings) {
+    return this.config("/api/inference/display", settings);
   }
 
   clearEvents(id?: string) {

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from functools import lru_cache
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,13 +13,29 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .camera import camera
-from .database import clear_history, get_history, init_db, save_detections
+from .database import clear_history, get_history, init_db
 from .detector import detector
+from .gpu import gpu
+from .model_config import DisplaySettings, InferenceSettings, ModelSettings
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend" / "dist"
 FRONTEND_PAGES = {"monitor", "cameras", "events", "tracking", "analytics", "alerts", "models", "settings", "datasets"}
-app = FastAPI(title="LocalSight", version="1.0.0")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    detector.restore_saved()
+    detector.start(camera)
+    try:
+        yield
+    finally:
+        await run_in_threadpool(detector.stop)
+        await run_in_threadpool(camera.disconnect)
+
+
+app = FastAPI(title="LocalSight", version="1.1.0", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND / "assets", check_dir=False), name="frontend-assets")
 
 
@@ -35,11 +51,6 @@ class ModelRequest(BaseModel):
     path: str = Field(min_length=1, max_length=300)
 
 
-@app.on_event("startup")
-def startup() -> None:
-    init_db()
-
-
 @app.get("/")
 def home():
     index = FRONTEND / "index.html"
@@ -48,27 +59,14 @@ def home():
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
-@lru_cache(maxsize=1)
-def cuda_status() -> dict:
-    import torch
-
-    available = torch.cuda.is_available()
-    return {"cuda_available": available, "name": torch.cuda.get_device_name(0) if available else None}
-
-
 @app.get("/api/status")
 def status():
-    detector_status = detector.status()
-    paths = set(ROOT.glob("*.pt")) | set((ROOT / "models").rglob("*.pt"))
-    models = sorted(
-        path.relative_to(ROOT).as_posix()
-        for path in paths if path.is_file() and path.resolve().is_relative_to(ROOT)
-    )
+    overview = detector.overview()
     return {
         "camera": camera.status(),
-        "detector": {**detector_status, "device": "cuda:0", "type": "YOLO detection"},
-        "models": models,
-        "gpu": cuda_status(),
+        "detector": detector.status(),
+        "models": [item["id"] for item in overview["models"] if item["size_bytes"] is not None],
+        "gpu": gpu.status(),
         "history_delete_by_id": True,
     }
 
@@ -112,6 +110,7 @@ def mjpeg_frames():
         if not ok:
             continue
         data = encoded.tobytes()
+        camera.record_stream_frame(generation, frame_id)
         yield b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(data)).encode() + b"\r\n\r\n" + data + b"\r\n"
         time.sleep(0.04)
 
@@ -132,16 +131,20 @@ def camera_stream():
 
 
 @app.post("/api/detect")
-async def detect_objects(confidence: float = 0.35):
+def detect_objects(
+    confidence: Annotated[float | None, Query(ge=0, le=1)] = None,
+    continuous: bool = False,
+    poll_ms: Annotated[int, Query(ge=100, le=5000)] = 300,
+):
     try:
-        result = await run_in_threadpool(detector.predict_camera, camera, confidence)
-        if result is not None:
-            save_detections(result["objects"], result["model"])
+        result = detector.subscribe(camera, poll_ms) if continuous else detector.predict_camera(camera)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"YOLO detection failed: {exc}") from exc
     if result is None:
         raise HTTPException(status_code=409, detail="Connect a camera first.")
-    return result
+    if confidence is None:
+        return result
+    return {**result, "objects": [item for item in result["objects"] if item["confidence"] >= confidence]}
 
 
 @app.get("/api/history")
@@ -159,18 +162,76 @@ def delete_history(record_id: Annotated[int | None, Query(alias="id", gt=0)] = N
 @app.post("/api/model")
 def set_model(body: ModelRequest):
     requested = body.path.strip()
-    if requested == "yolo11n.pt":
-        detector.set_model(requested)
-        return {"ok": True, "model": requested}
-    candidate = (ROOT / requested).resolve()
-    try:
-        candidate.relative_to(ROOT.resolve())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="The model path must be inside the project folder.")
-    if not candidate.is_file() or candidate.suffix.lower() != ".pt":
-        raise HTTPException(status_code=404, detail="The .pt model file was not found.")
-    detector.set_model(str(candidate))
+    model_action("select", requested)
     return {"ok": True, "model": requested}
+
+
+def model_action(action: str, model_id: str | None = None, confirmed: bool = False):
+    try:
+        detector.action(action, model_id, confirmed)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        if action != "enable-all":
+            raise
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return detector.overview()
+
+
+@app.get("/api/models")
+def models():
+    return detector.overview()
+
+
+@app.get("/api/models/enable-all-check")
+def enable_all_check():
+    return {"warning": detector.resource_warning()}
+
+
+@app.put("/api/models/{model_id:path}")
+def update_model(model_id: str, settings: ModelSettings):
+    try:
+        detector.update_model(model_id, settings)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return detector.overview()
+
+
+@app.post("/api/models/actions/{action}")
+def configure_models(
+    action: Literal["enable-all", "disable-all", "reload", "restore-defaults", "save", "select"],
+    model_id: str | None = None,
+    confirmed: bool = False,
+):
+    if action == "select" and not model_id:
+        raise HTTPException(status_code=422, detail="Select requires a model ID.")
+    if action not in {"reload", "select"} and model_id is not None:
+        raise HTTPException(status_code=422, detail="A model ID is only accepted for reload or select.")
+    return model_action(action, model_id, confirmed)
+
+
+@app.put("/api/inference")
+def update_inference(settings: InferenceSettings):
+    detector.update_inference(settings)
+    return detector.overview()
+
+
+@app.put("/api/inference/display")
+def update_display(settings: DisplaySettings):
+    try:
+        detector.update_display(settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return detector.overview()
+
+
+@app.get("/api/gpu")
+def gpu_stats():
+    return gpu.status()
 
 
 @app.get("/{page}", include_in_schema=False)

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { type FormEvent } from "react";
 import { toast } from "sonner";
 import { useVisionSystem } from "@/lib/use-vision-system";
 import type { Rotation } from "@/lib/vision-types";
@@ -109,91 +109,26 @@ export function CameraControls() {
 }
 
 function useModelSelection() {
-  const { api, settings, clearFrame } = useVisionSystem();
-  const client = useQueryClient();
+  const { api, modelOverview, acceptModels, clearFrame } = useVisionSystem();
   return useMutation({
-    mutationFn: (path: string) => {
-      clearFrame();
-      return api.selectModel(path);
+    mutationFn: async (path: string) => {
+      const model = modelOverview?.models.find((item) => item.id === path);
+      if (!model) throw new Error("The checkpoint is unavailable.");
+      const overview = await api.updateModel(path, { ...model.settings, enabled: true });
+      clearFrame(true);
+      return overview;
     },
-    onSuccess: async ({ model }) => {
-      await client.invalidateQueries({ queryKey: ["vision-status", settings.baseUrl] });
-      toast.success(`Selected ${model}. It loads on the next analysis.`);
+    onSuccess: (overview) => {
+      acceptModels(overview);
+      toast.success("Enabled Open Images V7.");
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
 }
 
-export function ModelControls() {
-  const { status, connectionState } = useVisionSystem();
-  const [path, setPath] = useState("");
-  const selection = useModelSelection();
-  const disabled = connectionState !== "connected" || selection.isPending;
-  return (
-    <Panel>
-      <PanelHeader
-        title="Detection models"
-        description={status?.modelType ?? "YOLO object detection"}
-        action={<Badge>{status?.modelLoaded ? "Loaded" : "Waiting for model"}</Badge>}
-      />
-      <div className="space-y-4 p-4">
-        <p className="break-all text-sm">
-          Current model <strong>{status?.modelName?.split(/[\\/]/).at(-1) ?? "Unavailable"}</strong>
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {status?.gpuName
-            ? `${status.gpuName} · ${status.device}`
-            : status?.cudaAvailable === false
-              ? "CUDA unavailable. Inference requires the configured GPU."
-              : "GPU status unavailable."}
-        </p>
-        {status?.detectorError && (
-          <p role="alert" className="break-words text-sm text-critical">
-            {status.detectorError}
-          </p>
-        )}
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {status?.models.map((model) => (
-            <li key={model.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1 break-all text-sm">{model.id}</span>
-              <Button
-                disabled={disabled || model.active}
-                size="sm"
-                onClick={() => selection.mutate(model.id)}
-              >
-                {model.active ? "Selected" : "Use model"}
-              </Button>
-            </li>
-          ))}
-        </ul>
-        <form
-          className="flex max-w-2xl flex-wrap items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            selection.mutate(path.trim());
-          }}
-        >
-          <label className="min-w-48 flex-1 space-y-1 text-sm">
-            <span>Custom .pt path in this project</span>
-            <input
-              className={input}
-              required
-              maxLength={300}
-              value={path}
-              onChange={(event) => setPath(event.target.value)}
-            />
-          </label>
-          <Button disabled={disabled || !path.trim()} variant="primary" type="submit">
-            Load model
-          </Button>
-        </form>
-      </div>
-    </Panel>
-  );
-}
-
 export function SettingsPanel() {
-  const { settings, updateSettings, rules, updateRules } = useVisionSystem();
+  const { settings, updateSettings, rules, updateRules, modelOverview, updateDisplay } =
+    useVisionSystem();
   function saveBackend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = String(new FormData(event.currentTarget).get("base") ?? "").trim();
@@ -246,6 +181,7 @@ export function SettingsPanel() {
               value={settings.pollingMs}
               onChange={(event) => updateSettings({ pollingMs: Number(event.target.value) })}
             >
+              <option value={300}>300 ms</option>
               <option value={650}>650 ms</option>
               <option value={1300}>1.3 seconds</option>
               <option value={2500}>2.5 seconds</option>
@@ -255,8 +191,12 @@ export function SettingsPanel() {
           <div className="flex items-center gap-2 text-sm">
             <Switch
               label="Detection boxes"
-              checked={settings.showBoxes}
-              onCheckedChange={(showBoxes) => updateSettings({ showBoxes })}
+              checked={modelOverview?.display.show_boxes ?? settings.showBoxes}
+              onCheckedChange={(showBoxes) =>
+                void updateDisplay({ show_boxes: showBoxes }).catch((error) =>
+                  toast.error(errorMessage(error)),
+                )
+              }
             />{" "}
             Detection boxes
           </div>
@@ -348,10 +288,11 @@ const datasets = [
 ] as const;
 
 export function DatasetPanel() {
-  const { status } = useVisionSystem();
+  const { modelOverview } = useVisionSystem();
   const selection = useModelSelection();
   const path = "models/yolov8n-oiv7.pt";
-  const available = status?.models.some((model) => model.id === path);
+  const model = modelOverview?.models.find((item) => item.id === path);
+  const available = model?.size_bytes != null;
   return (
     <Panel>
       <PanelHeader title="Custom training and model coverage" />
@@ -359,14 +300,16 @@ export function DatasetPanel() {
         <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="primary"
-            disabled={!available || selection.isPending}
+            disabled={!available || model?.settings.enabled || selection.isPending}
             onClick={() => selection.mutate(path)}
           >
-            Use Open Images V7
+            {model?.settings.enabled ? "Open Images V7 enabled" : "Enable Open Images V7"}
           </Button>
           <p className="text-sm text-muted-foreground">
             {available
-              ? "601 predefined classes, processed locally."
+              ? model.classes
+                ? `${model.classes.length} classes, processed locally.`
+                : "Class list unavailable."
               : "Open Images weights are unavailable on the backend."}
           </p>
         </div>
@@ -392,8 +335,8 @@ export function DatasetPanel() {
           ))}
         </div>
         <p className="text-sm text-muted-foreground">
-          Export a YOLOv8 dataset, then train with its data.yaml file. Load the resulting checkpoint
-          in Models.
+          Export a YOLOv8 dataset, then train with its data.yaml file. Register the trusted
+          checkpoint in app/model_config.py to enable it in Models.
         </p>
         <pre className="overflow-auto rounded-lg bg-secondary p-3 text-xs">
           {

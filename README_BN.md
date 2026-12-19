@@ -30,11 +30,11 @@ Open: http://127.0.0.1:8000
 - Auto detect: প্রায় 1.3 সেকেন্ড পরপর নতুন frame বিশ্লেষণের চেষ্টা করে; PC speed অনুযায়ী গতি কমবেশি হবে।
 - Analyze now: একটি frame হাতে বিশ্লেষণ করে।
 - History: detection metadata SQLite-এ local save হয়।
-- Settings: custom `.pt` model.
+- Models: একসঙ্গে একাধিক স্থানীয় YOLO মডেল চালু করুন। **Save configuration** চাপলে মডেল, ইনফারেন্স ও লাইভ ডিসপ্লের সেটিংস SQLite-এ সংরক্ষিত হবে।
 
 ## 4. Roboflow custom dataset
 
-Dashboard-এর **Roboflow Datasets → Use Open Images V7** থেকে ৬০১টি নির্দিষ্ট শ্রেণির pretrained মডেল চালু করা যায়। মডেলের ফাইল `models/yolov8n-oiv7.pt`। নতুন কপিতে ফাইলটি প্রয়োজন হলে [Ultralytics-এর অফিসিয়াল মডেল](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n-oiv7.pt) ডাউনলোড করে ওই স্থানে রাখুন।
+Dashboard-এর **Datasets → Enable Open Images V7** থেকে ৬০১টি নির্দিষ্ট শ্রেণির pretrained মডেল চালু করা যায়। মডেলের ফাইল `models/yolov8n-oiv7.pt`। নতুন কপিতে ফাইলটি প্রয়োজন হলে [Ultralytics-এর অফিসিয়াল মডেল](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n-oiv7.pt) ডাউনলোড করে ওই স্থানে রাখুন।
 
 Dashboard-এ ফল ও সবজি, ল্যাবের সরঞ্জাম, সাধারণ বস্তু এবং ইলেকট্রনিক্সের জন্য Roboflow dataset লিংক দেওয়া আছে।
 

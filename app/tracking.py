@@ -12,12 +12,12 @@ def box_overlap(first: list[float], second: list[float]) -> float:
 class ObjectTracker:
     def __init__(self) -> None:
         self._ids = count(1)
-        self._tracks: dict[int, tuple[int, list[float], float]] = {}
+        self._tracks: dict[int, tuple[int | str, list[float], float]] = {}
 
     def reset(self) -> None:
         self._tracks.clear()
 
-    def update(self, detections: list[tuple[int, list[float]]], captured_at: float) -> list[int]:
+    def update(self, detections: list[tuple[int | str, list[float]]], captured_at: float) -> list[int]:
         self._tracks = {
             track_id: track
             for track_id, track in self._tracks.items()

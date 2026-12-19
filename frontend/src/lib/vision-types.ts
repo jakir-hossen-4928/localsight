@@ -27,6 +27,7 @@ export interface Detection {
   id: string;
   trackId: string | null;
   label: string;
+  classKey?: string | null;
   category: string | null;
   confidence: number | null;
   box: BoundingBox | null;
@@ -34,6 +35,8 @@ export interface Detection {
   firstSeen: string | null;
   lastSeen: string | null;
   source: string | null;
+  modelId?: string | null;
+  models?: { id: string; name: string }[];
   cameraId: string | null;
   description: string | null;
   primaryFunction: string | null;
@@ -43,6 +46,11 @@ export interface Detection {
 }
 
 export interface DetectionFrame {
+  inferenceFps?: number | null;
+  generation?: number | null;
+  modelRevision?: number | null;
+  rawCount?: number | null;
+  fusedCount?: number | null;
   detections: Detection[];
   frameWidth: number | null;
   frameHeight: number | null;
@@ -51,6 +59,7 @@ export interface DetectionFrame {
 }
 
 export interface VisionEvent {
+  models?: { id: string; name: string }[];
   id: string;
   type: string;
   label: string | null;
@@ -76,12 +85,14 @@ export interface SystemMetrics {
 }
 
 export interface CameraStatus {
+  generation?: number | null;
   id: string;
   name: string;
   source: string | null;
   connected: boolean;
   resolution: string | null;
   fps: number | null;
+  streamFps?: number | null;
   width: number | null;
   height: number | null;
   rotation: Rotation;
@@ -96,6 +107,7 @@ export interface ModelInfo {
 }
 
 export interface BackendStatus {
+  gpu?: GpuStats;
   connected: boolean;
   camera: CameraStatus | null;
   cameras: CameraStatus[];
@@ -111,6 +123,73 @@ export interface BackendStatus {
   modelType: string | null;
   cudaAvailable: boolean | null;
   canDeleteHistoryItem: boolean;
+}
+
+export interface GpuStats {
+  name: string | null;
+  cuda_available: boolean | null;
+  utilization: number | null;
+  temperature: number | null;
+  total_mib: number | null;
+  free_mib: number | null;
+  used_mib: number | null;
+  allocated_mib: number | null;
+  reserved_mib: number | null;
+}
+
+export interface ModelSettings {
+  enabled: boolean;
+  confidence: number;
+  iou: number;
+  interval_ms: number;
+  priority: number;
+  color: string;
+}
+
+export interface ManagedModel {
+  id: string;
+  name: string;
+  description: string;
+  size_bytes: number | null;
+  classes: string[] | null;
+  settings: ModelSettings;
+  loading: boolean;
+  loaded: boolean;
+  device: string | null;
+  error: string;
+  errors: number;
+  runs: number;
+  detections: number;
+  average_latency_ms: number | null;
+  last_latency_ms?: number | null;
+  last_success?: string | null;
+  last_raw_count?: number;
+}
+
+export interface InferenceSettings {
+  mode: "smart" | "sequential" | "parallel";
+  merge_iou: number;
+  class_mappings: Record<string, string>;
+}
+
+export interface DisplaySettings {
+  show_boxes: boolean;
+  show_tracking: boolean;
+  show_confidence: boolean;
+  show_models: boolean;
+  model_filter: string;
+  class_filter: string;
+  minimum_confidence: number;
+}
+
+export interface ModelOverview {
+  revision?: number;
+  models: ManagedModel[];
+  active_models: string[];
+  inference: InferenceSettings;
+  display: DisplaySettings;
+  effective_mode: string;
+  dirty: boolean;
 }
 
 export type Rotation = 0 | 90 | 180 | 270;
